@@ -1,5 +1,6 @@
 import sqlite3, time
 from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
 
 app = FastAPI()
 db = sqlite3.connect("listings.db", check_same_thread=False)
@@ -24,3 +25,15 @@ def get_listing(listing_id: int):
         source = "database"
     ms = round((time.perf_counter() - t0) * 1000, 3)
     return {"id": row[0], "title": row[1], "city": row[2], "price": row[3], "served_from": source, "server_ms": ms}
+
+class PriceUpdate(BaseModel):
+    price: int = Field(gt=0)
+
+@app.put("/listings/{listing_id}")
+def update_price(listing_id: int, body: PriceUpdate):
+    cur = db.execute("UPDATE listings SET price = ? WHERE id = ?", (body.price, listing_id))
+    db.commit()
+    if cur.rowcount == 0:             # no row had that id
+        raise HTTPException(status_code=404, detail="listing not found")
+    cache.pop(listing_id, None)
+    return {"id": listing_id, "price": body.price, "status": "updated"}
