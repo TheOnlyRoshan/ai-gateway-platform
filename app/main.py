@@ -1,7 +1,7 @@
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from fastapi import Depends, FastAPI, Header, Request
+from fastapi import Depends, FastAPI, Header, Query, Request
 from app.errors import GatewayError, IdempotencyConflict
 from app.gateway import Gateway
 from app.providers.registry import create_provider
@@ -59,3 +59,30 @@ def chat_completions(
     if idempotency_key:
         _idempotency_store[store_key] = (fingerprint, response.model_dump())
     return response
+
+class RequestRecord(BaseModel):
+    id: int
+    prompt: str
+    tokens: int
+
+
+class RequestPage(BaseModel):
+    items: list[RequestRecord]
+    next_cursor: int | None          # pass this back as ?cursor= to get the next page; None = no more
+
+
+@app.get("/v1/tenants/{tenant_id}/requests", response_model=RequestPage)
+def list_requests(
+    tenant_id: str,
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: int | None = None,
+    gateway: Gateway = Depends(get_gateway),
+) -> RequestPage:
+    rows = [r for r in gateway.request_log
+            if r["tenant_id"] == tenant_id and (cursor is None or r["id"] > cursor)]
+    page = rows[:limit]
+    next_cursor = page[-1]["id"] if len(rows) > limit else None
+    return RequestPage(
+        items=[RequestRecord(id=r["id"], prompt=r["prompt"], tokens=r["tokens"]) for r in page],
+        next_cursor=next_cursor,
+    )

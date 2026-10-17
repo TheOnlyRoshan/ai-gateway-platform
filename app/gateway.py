@@ -11,6 +11,8 @@ class Gateway:
         self.provider = provider              # handed in from outside (dependency injection)
         self.token_quota = token_quota        # max tokens per tenant; None = unlimited
         self.usage = defaultdict(int)         # tenant_id -> total tokens used
+        self.request_log: list[dict] = []      # every successful call, oldest first
+        self._next_id = 1
 
     def chat(self, tenant_id: str, prompt: str, model: str = "default") -> str:
         used = self.usage[tenant_id]
@@ -20,5 +22,9 @@ class Gateway:
             result = self.provider.complete(prompt, model)
         except TimeoutError as e:
             raise ProviderTimeout("the LLM provider did not respond in time") from e
-        self.usage[tenant_id] += result.input_tokens + result.output_tokens
+        tokens = result.input_tokens + result.output_tokens
+        self.usage[tenant_id] += tokens
+        self.request_log.append({"id": self._next_id, "tenant_id": tenant_id,
+                                 "prompt": prompt, "tokens": tokens})
+        self._next_id += 1
         return result.text
