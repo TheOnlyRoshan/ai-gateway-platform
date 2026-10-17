@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -7,7 +7,12 @@ from app.gateway import Gateway
 from app.providers.registry import create_provider
 
 app = FastAPI(title="AI Gateway Platform")
-gateway = Gateway(create_provider({"type": "mock"}), token_quota=30)   # tiny quota so you can hit it
+_gateway = Gateway(create_provider({"type": "mock"}), token_quota=30)   # tiny quota so you can hit it
+
+
+def get_gateway() -> Gateway:
+    """FastAPI calls this to hand each request its Gateway. Tests replace it with their own."""
+    return _gateway
 
 
 @app.exception_handler(GatewayError)
@@ -32,7 +37,7 @@ class ChatResponse(BaseModel):
 
 
 @app.post("/v1/chat/completions", response_model=ChatResponse)
-def chat_completions(body: ChatRequest) -> ChatResponse:
+def chat_completions(body: ChatRequest, gateway: Gateway = Depends(get_gateway)) -> ChatResponse:
     text = gateway.chat(body.tenant_id, body.prompt, body.model)
     return ChatResponse(text=text, tenant_id=body.tenant_id,
                         tokens_used_total=gateway.usage[body.tenant_id])
