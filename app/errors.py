@@ -12,3 +12,7 @@ class QuotaExceeded(GatewayError):
 class ProviderTimeout(GatewayError):
     status_code = 504
     error_type = "provider_timeout"
+
+class IdempotencyConflict(GatewayError):
+    status_code = 409
+    error_type = "idempotency_conflict"
