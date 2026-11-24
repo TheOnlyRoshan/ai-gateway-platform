@@ -7,6 +7,7 @@ def tenant_usage(conn, tenant_id):
         row = cur.fetchone()
     return row
 
+#SQL Injection
 def unsafe_tenant_usage(conn, tenant_id):
     query = f"select count(tenant_id) as number_of_requests, sum((input_tokens+output_tokens)) as total_tokens from requests where tenant_id ='{tenant_id}';"
     print("Unsafe SQL sent:",query)
