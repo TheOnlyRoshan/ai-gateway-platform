@@ -19,13 +19,16 @@ def test_chat_returns_provider_text(gateway):
 def test_usage_adds_input_and_output_tokens(gateway):
     gateway.chat("acme", "one two three")        # 3 in + 2 out
     gateway.chat("acme", "four")                 # 1 in + 2 out
-    assert gateway.usage["acme"] == 8
+    assert gateway.store.tokens_used("acme") == 8
+    #assert gateway.usage["acme"] == 8
 
 
 def test_usage_is_tracked_per_tenant(gateway):
     gateway.chat("acme", "hi")
     gateway.chat("beta", "hi there")
-    assert dict(gateway.usage) == {"acme": 3, "beta": 4}
+    #assert dict(gateway.usage) == {"acme": 3, "beta": 4}
+    assert gateway.store.tokens_used("acme") == 3
+    assert gateway.store.tokens_used("beta") == 4
 
 
 class FailingProvider(Provider):

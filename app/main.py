@@ -1,21 +1,24 @@
+from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from fastapi import Depends, FastAPI, Header, Query, Request
 from app.errors import GatewayError, IdempotencyConflict
 from app.gateway import Gateway
 from app.providers.registry import create_provider
+from app.storage import PostgresUsageStore                                # NEW
 
 app = FastAPI(title="AI Gateway Platform")
-_gateway = Gateway(create_provider({"type": "mock"}), token_quota=30)   # tiny quota so you can hit it
-
+_gateway = Gateway(create_provider({"type": "mock"}), token_quota=30,     # tiny quota so you can hit it
+                   store=PostgresUsageStore("dbname=gateway"))           # usage now lives in Postgres
 
 def get_gateway() -> Gateway:
     """FastAPI calls this to hand each request its Gateway. Tests replace it with their own."""
     return _gateway
 
+
 # (tenant_id, idempotency key) -> (request fingerprint, saved response). In memory for now; Redis in Step 9.
 _idempotency_store: dict[tuple[str, str], tuple[str, dict]] = {}
+
 
 @app.exception_handler(GatewayError)
 def handle_gateway_error(request: Request, exc: GatewayError) -> JSONResponse:
@@ -55,10 +58,11 @@ def chat_completions(
 
     text = gateway.chat(body.tenant_id, body.prompt, body.model)
     response = ChatResponse(text=text, tenant_id=body.tenant_id,
-                            tokens_used_total=gateway.usage[body.tenant_id])
+                            tokens_used_total=gateway.store.tokens_used(body.tenant_id))   # CHANGED (step 1)
     if idempotency_key:
         _idempotency_store[store_key] = (fingerprint, response.model_dump())
     return response
+
 
 class RequestRecord(BaseModel):
     id: int
@@ -78,8 +82,7 @@ def list_requests(
     cursor: int | None = None,
     gateway: Gateway = Depends(get_gateway),
 ) -> RequestPage:
-    rows = [r for r in gateway.request_log
-            if r["tenant_id"] == tenant_id and (cursor is None or r["id"] > cursor)]
+    rows = gateway.store.list_requests(tenant_id, after_id=cursor or 0, limit=limit + 1)   # CHANGED (step 2)
     page = rows[:limit]
     next_cursor = page[-1]["id"] if len(rows) > limit else None
     return RequestPage(
